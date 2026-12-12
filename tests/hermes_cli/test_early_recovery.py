@@ -127,7 +127,6 @@ def test_recovery_lock_falls_back_to_read_only_descriptor(tmp_path, monkeypatch)
     fd = er._claim_recovery_lock(root)
     assert fd is not None
     try:
-        assert os.O_RDONLY == (fcntl_flags := os.O_RDONLY)
         assert os.fstat(fd).st_mode & 0o777 == 0o444
     finally:
         os.close(fd)
