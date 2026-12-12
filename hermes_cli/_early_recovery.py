@@ -1463,14 +1463,37 @@ _EARLY_CORE_INSTALL_MAX_ATTEMPTS = 3
 
 
 def _claim_recovery_lock(root: Path) -> int | None:
-    """Hold a kernel lock in writable state; process exit releases it."""
+    """Hold the shared recovery mutex, or skip repair when this user cannot access it.
+
+    The lock file contains no data: flock() is the mutex and also works on a read-only
+    descriptor. Shared installs may be used by several Unix accounts, so the file's mode
+    must not make an otherwise healthy activation fail.
+    """
     from pm.environments import install_state_dir
     from hermes_cli.runtime_state import _lock
 
     state = install_state_dir(root)
     state.mkdir(parents=True, exist_ok=True)
-    fd = os.open(state / ".recovery.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    lock_path = state / ".recovery.lock"
     try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    except PermissionError:
+        try:
+            fd = os.open(lock_path, os.O_RDONLY)
+        except PermissionError:
+            print(
+                f"hermes: recovery lock {lock_path} is not accessible to this user; "
+                "skipping automatic dependency repair",
+                file=sys.stderr,
+            )
+            return None
+    try:
+        # Remove a restrictive umask for locks this account owns. A read-only or
+        # foreign-owned descriptor may reject fchmod; flock itself remains valid.
+        try:
+            os.fchmod(fd, 0o666)
+        except OSError:
+            pass
         if _lock(fd, wait=False):
             return fd
     except BaseException:
