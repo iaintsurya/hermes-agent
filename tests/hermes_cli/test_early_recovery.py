@@ -94,6 +94,7 @@ def test_recovery_obeys_live_owner_and_single_flight(tmp_path, monkeypatch):
 
 
 @pytest.mark.platforms("posix")
+@pytest.mark.platforms("posix")
 def test_recovery_lock_is_created_group_and_other_readable(tmp_path):
     root = _project(tmp_path)
     from pm.environments import install_state_dir
