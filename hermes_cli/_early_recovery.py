@@ -1477,10 +1477,14 @@ def _claim_recovery_lock(root: Path) -> int | None:
     lock_path = state / ".recovery.lock"
     try:
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
-    except PermissionError:
+    except OSError as exc:
+        if exc.errno not in {errno.EACCES, errno.EPERM, errno.EROFS}:
+            raise
         try:
             fd = os.open(lock_path, os.O_RDONLY)
-        except PermissionError:
+        except OSError as read_error:
+            if read_error.errno not in {errno.EACCES, errno.EPERM, errno.EROFS}:
+                raise
             print(
                 f"hermes: recovery lock {lock_path} is not accessible to this user; "
                 "skipping automatic dependency repair",
