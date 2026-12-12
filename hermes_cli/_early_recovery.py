@@ -1490,10 +1490,11 @@ def _claim_recovery_lock(root: Path) -> int | None:
     try:
         # Remove a restrictive umask for locks this account owns. A read-only or
         # foreign-owned descriptor may reject fchmod; flock itself remains valid.
-        try:
-            os.fchmod(fd, 0o666)
-        except OSError:
-            pass
+        if hasattr(os, "fchmod"):
+            try:
+                os.fchmod(fd, 0o666)
+            except OSError:
+                pass
         if _lock(fd, wait=False):
             return fd
     except BaseException:
