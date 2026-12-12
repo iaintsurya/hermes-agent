@@ -92,6 +92,67 @@ def test_recovery_obeys_live_owner_and_single_flight(tmp_path, monkeypatch):
     assert calls == [root]
 
 
+
+@pytest.mark.platforms("posix")
+def test_recovery_lock_is_created_group_and_other_readable(tmp_path):
+    root = _project(tmp_path)
+    from pm.environments import install_state_dir
+
+    lock_path = install_state_dir(root) / ".recovery.lock"
+    fd = er._claim_recovery_lock(root)
+    assert fd is not None
+    try:
+        assert lock_path.stat().st_mode & 0o777 == 0o666
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.platforms("posix")
+def test_recovery_lock_falls_back_to_read_only_descriptor(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    from pm.environments import install_state_dir
+
+    lock_path = install_state_dir(root) / ".recovery.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    lock_path.chmod(0o444)
+    real_open = os.open
+
+    def deny_read_write(path, flags, mode=0o777):
+        if Path(path) == lock_path and flags & os.O_RDWR:
+            raise PermissionError("simulated shared read-only lock")
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(er.os, "open", deny_read_write)
+    fd = er._claim_recovery_lock(root)
+    assert fd is not None
+    try:
+        assert os.O_RDONLY == (fcntl_flags := os.O_RDONLY)
+        assert os.fstat(fd).st_mode & 0o777 == 0o444
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.platforms("posix")
+def test_recovery_lock_inaccessible_to_user_skips_repair(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path)
+    from pm.environments import install_state_dir
+
+    lock_path = install_state_dir(root) / ".recovery.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    real_open = os.open
+
+    def deny_lock_access(path, flags, mode=0o777):
+        if Path(path) == lock_path:
+            raise PermissionError("simulated foreign private lock")
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(er.os, "open", deny_lock_access)
+    assert er._claim_recovery_lock(root) is None
+    assert "skipping automatic dependency repair" in capsys.readouterr().err
+
+
 def test_missing_environment_cannot_write_a_retry_marker_without_lock(tmp_path, monkeypatch):
     from pm.environments import install_state_dir, runtime_facts_path
     from pm.lock import Facts
